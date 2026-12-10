@@ -7155,6 +7155,9 @@ document.addEventListener('pointerdown', (e) => {
             try { const grp = await loadModelFile(f); groupNormal.add(grp); grp.traverse(o=>{ if(o.isMesh) normalMeshes.push(o); }); addUI('list-normal', f.name);
             } catch(err){ console.error(err); msg(String(err.message || err)); }
         }
+        if (models.length > 0 && normalTextures.length > 0) {
+            normalTextures.forEach(t => applyNormalTexture(t));
+        }
         for(let f of images) {
             const url = URL.createObjectURL(f);
             new THREE.TextureLoader().load(url, t => { setupTex(t); t.name = f.name; normalTextures.push(t); applyNormalTexture(t); addUI('list-normal', f.name); }, undefined, err => { console.error(err); msg(String(err.message || err)); });
@@ -7699,13 +7702,39 @@ document.addEventListener('pointerdown', (e) => {
 
     function applyNormalTexture(tex) {
         const base = tex.name.toLowerCase().split('.')[0];
+        const isTrackTex = base.includes('track') || base.includes('chain');
+        const isWheelTex = base.includes('wheel');
+        const isLightmapTex = base.includes('lightmap') || base.includes('map');
+
+        const applyOne = (m, mat) => {
+            const part = (m.userData.originalName || m.name || "").toLowerCase();
+            const matName = (mat.name || "").toLowerCase();
+            const texName = ((mat.userData && mat.userData.texName) || "").toLowerCase();
+            const texBase = texName.split('.')[0];
+            const combined = `${part} ${matName} ${texName}`;
+
+            const isTrackMat = combined.includes('track') || combined.includes('chain');
+            const isWheelMat = combined.includes('wheel');
+
+            let match = false;
+            if (texBase && texBase === base) match = true;
+            else if (isTrackTex && isTrackMat) match = true;
+            else if (isWheelTex && isWheelMat) match = true;
+            else if (isLightmapTex && !isTrackMat && !isWheelMat) match = true;
+            else if (!isTrackTex && !isWheelTex && !isLightmapTex && combined.includes(base)) match = true;
+
+            if (match) {
+                mat.map = tex;
+                mat.emissiveMap = null;
+                mat.emissive = new THREE.Color(0x000000);
+                mat.emissiveIntensity = 0.0;
+                mat.needsUpdate = true;
+            }
+        };
+
         normalMeshes.forEach(m => {
-            const part = (m.userData.originalName||m.name).toLowerCase(); let match = false;
-            if(part.includes(base)) match=true;
-            else if(base.includes('track') && (part.includes('track')||part.includes('chain'))) match=true;
-            else if(base.includes('wheel') && part.includes('wheel')) match=true;
-            else if((base.includes('lightmap')||base.includes('map')) && !part.includes('track') && !part.includes('wheel')) match=true;
-            if(match) setMat(m, tex);
+            if (Array.isArray(m.material)) m.material.forEach(mat => applyOne(m, mat));
+            else if (m.material) applyOne(m, m.material);
         });
     }
 
